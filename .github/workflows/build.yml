@@ -1,0 +1,46 @@
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Найти ZIP, распаковать, разложить файлы
+        run: |
+          shopt -s nullglob
+          ZIP=$(find . -maxdepth 3 -iname '*.zip' -not -path './.git/*' | head -n 1)
+          if [ -z "$ZIP" ]; then echo "ZIP-файл не найден"; exit 1; fi
+          echo "Нашёл: $ZIP"
+          mkdir -p project
+          unzip -q "$ZIP" -d project
+          GRADLE=$(find project -name build.gradle -not -path '*/build/*' | head -n 1)
+          if [ -z "$GRADLE" ]; then echo "В архиве нет build.gradle"; exit 1; fi
+          ROOT=$(dirname "$GRADLE")
+          cd "$ROOT"
+          for f in *__*; do
+            d="${f//__//}"
+            mkdir -p "$(dirname "$d")"
+            mv "$f" "$d"
+          done
+          echo "ROOT=$GITHUB_WORKSPACE/$ROOT" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.9
+
+      - name: Сборка
+        run: gradle build --no-daemon
+        working-directory: ${{ env.ROOT }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mod
+          path: |
+            ${{ env.ROOT }}/build/libs/*.jar
+            !${{ env.ROOT }}/build/libs/*-sources.jar..
